@@ -1,0 +1,7 @@
+# Eigenes minimales LGPL-ffmpeg für den Windows-Installer.
+# Gelesen von Tools/ffmpeg/build.sh und .github/workflows/windows.yml. Beim Wechsel der Version alle drei Werte ändern;
+# SOURCE_TAR_SHA256 ist die SHA-256 des *entpackten* tar (gzip -dc | sha256sum) – unabhängig davon, wie GitHub komprimiert.
+FFMPEG_TAG=n9.1
+FFMPEG_COMMIT=74e4393595cf2b5857f0da925c4e0dd74ea306e5
+SOURCE_URL=https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n9.1
+SOURCE_TAR_SHA256=323e137b4e43ea88e7dd545105b7d48cdf76ff268633417a496aa297e1549cee

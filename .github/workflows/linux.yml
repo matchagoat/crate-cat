@@ -1,0 +1,147 @@
+# Linux: Tests (Release) + Sanitizer-Läufe (ASan/UBSan, TSan). Stem-Engine gibt es hier nicht (wie Windows).
+# Gruppenliste für --only: Tools/ci-test-groups.txt (gemeinsam mit windows.yml). JUCE-Fehlalarme: Tools/sanitizers/*.supp.
+name: Linux
+
+# Nicht bei jedem Push, nur wenn ein PR „ready“ wird
+# oder per Hand (Actions → Linux → Run workflow).
+on:
+  pull_request:
+    types: [ready_for_review]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DEPS: >-
+    libasound2-dev libxinerama-dev libxrandr-dev libxcursor-dev libxcomposite-dev libxi-dev
+    libfreetype-dev libfontconfig1-dev ninja-build xvfb
+  # Gecachte Bibliotheken (build/_deps/*-src) direkt nutzen, statt sie neu zu holen
+  FETCH_ARGS: >-
+    -DFETCHCONTENT_SOURCE_DIR_JUCE=${{ github.workspace }}/build/_deps/juce-src
+    -DFETCHCONTENT_SOURCE_DIR_SIGNALSMITH_STRETCH=${{ github.workspace }}/build/_deps/signalsmith_stretch-src
+    -DFETCHCONTENT_SOURCE_DIR_SIGNALSMITH_LINEAR=${{ github.workspace }}/build/_deps/signalsmith_linear-src
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q $DEPS
+
+      - name: Cache libraries
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/*-src
+          key: linux-deps-juce-9.0.7-stretch-1.4.0-linear-0.6.4
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${{ steps.deps.outputs.cache-hit == 'true' && env.FETCH_ARGS || '' }}
+
+      - name: Build
+        run: cmake --build build --target DigTests DIG_VST3
+
+      - name: Test
+        run: |
+          groups=$(grep -v '^[[:space:]]*#' Tools/ci-test-groups.txt | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;/^$/d' | paste -sd, -)
+          echo "Testgruppen: $groups"
+          xvfb-run -a build/DigTests_artefacts/Release/DigTests --only "$groups"
+
+      - name: Snapshots
+        run: xvfb-run -a build/DigTests_artefacts/Release/DigTests --snapshot build/snapshots
+
+      - name: Upload snapshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CrateCat-Linux-Snapshots
+          path: build/snapshots/*.png
+          if-no-files-found: warn
+
+  asan-ubsan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SAN_FLAGS: -fsanitize=address,undefined -fno-omit-frame-pointer
+      DIG_TEST_TIMEOUT_SCALE: '5'
+      ASAN_OPTIONS: halt_on_error=1:abort_on_error=1:detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1:suppressions=${{ github.workspace }}/Tools/sanitizers/ubsan.supp
+      LSAN_OPTIONS: suppressions=${{ github.workspace }}/Tools/sanitizers/lsan.supp
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q $DEPS
+
+      # Neuere Runner-Kernel (mmap_rnd_bits=32) bringen die Sanitizer-Laufzeit durcheinander
+      - name: Sanitizer-friendly ASLR
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Cache libraries
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/*-src
+          key: linux-deps-juce-9.0.7-stretch-1.4.0-linear-0.6.4
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          "-DCMAKE_C_FLAGS=$SAN_FLAGS" "-DCMAKE_CXX_FLAGS=$SAN_FLAGS"
+          "-DCMAKE_EXE_LINKER_FLAGS=$SAN_FLAGS" "-DCMAKE_SHARED_LINKER_FLAGS=$SAN_FLAGS"
+          ${{ steps.deps.outputs.cache-hit == 'true' && env.FETCH_ARGS || '' }}
+
+      - name: Build
+        run: cmake --build build --target DigTests
+
+      - name: Test (ASan + UBSan)
+        run: |
+          groups=$(grep -v '^[[:space:]]*#' Tools/ci-test-groups.txt | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;/^$/d' | paste -sd, -)
+          Tools/ci-sanitizer-run.sh build/DigTests_artefacts/RelWithDebInfo/DigTests "$groups"
+
+  tsan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SAN_FLAGS: -fsanitize=thread
+      DIG_TEST_TIMEOUT_SCALE: '5'
+      TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1:suppressions=${{ github.workspace }}/Tools/sanitizers/tsan.supp
+      # Nur die Gruppen mit echten Threads (Audio-Übergabe, Lade-Jobs, Holer, Sequencer, Einstellungen)
+      TSAN_GROUPS: RtHandover,Processor,Fetch,Fetch im Plugin,SEQ im Plugin,Settings
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q $DEPS
+
+      - name: Sanitizer-friendly ASLR
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - name: Cache libraries
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/*-src
+          key: linux-deps-juce-9.0.7-stretch-1.4.0-linear-0.6.4
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          "-DCMAKE_C_FLAGS=$SAN_FLAGS" "-DCMAKE_CXX_FLAGS=$SAN_FLAGS"
+          "-DCMAKE_EXE_LINKER_FLAGS=$SAN_FLAGS" "-DCMAKE_SHARED_LINKER_FLAGS=$SAN_FLAGS"
+          ${{ steps.deps.outputs.cache-hit == 'true' && env.FETCH_ARGS || '' }}
+
+      - name: Build
+        run: cmake --build build --target DigTests
+
+      - name: Test (TSan)
+        run: Tools/ci-sanitizer-run.sh build/DigTests_artefacts/RelWithDebInfo/DigTests "$TSAN_GROUPS"

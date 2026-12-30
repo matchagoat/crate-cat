@@ -1,0 +1,8 @@
+# Build-Ausgabe (Symlink nach ~/Library/Developer, nie ins Repo)
+build
+build/
+build 2/
+# Fremd-Bibliotheken: werden nicht eingecheckt (JUCE 9.0.7, Signalsmith Stretch 1.4.0 / Linear 0.6.4, pluginval)
+libs/
+.DS_Store
+*.tmp

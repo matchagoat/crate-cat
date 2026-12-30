@@ -1,0 +1,42 @@
+# Testgruppen für die CI (DigTests --only …), eine pro Zeile. Gelesen von .github/workflows/windows.yml und linux.yml.
+# Nicht dabei: Stems, Stems im Plugin (Stem-Engine/ONNX gibt es nur auf dem Mac).
+Discogs
+PadMap
+Chops
+RtHandover
+SamplePlayer
+RecordLoader
+PeakMap
+TiltEq
+PixelFont
+Export
+Export im Plugin
+MIDI-Drums
+MIDI-Bass+Akkorde
+TempoAnalyzer
+ChopPicker
+KeyAnalyzer
+DrumBreak
+Verlauf
+Filter
+Lautheit
+Lautheit im Plugin
+Setup
+Setup im Plugin
+Installer
+Processor
+Fenster
+Fetch
+Fetch im Plugin
+StretchLibrary
+Transpose
+TempoSync
+KeyLock
+StemMix
+Crate
+Crate im Plugin
+Settings
+SEQ
+SEQ im Plugin
+SharedCache
+StemCache

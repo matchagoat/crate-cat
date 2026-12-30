@@ -1,0 +1,34 @@
+name: Bug report
+description: Something in Crate Cat does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Crate Cat version and build
+      description: Hover over the Crate Cat logo in the plugin window
+      placeholder: Crate Cat v0.2.0 · Build 12
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options: [macOS (Apple Silicon), Windows 11, Windows 10]
+    validations:
+      required: true
+  - type: input
+    id: daw
+    attributes:
+      label: DAW and version
+      placeholder: Ableton Live 12.1, FL Studio 24, standalone app
+  - type: markdown
+    attributes:
+      value: Please never post your Discogs token.

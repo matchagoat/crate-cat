@@ -1,0 +1,186 @@
+# Windows: VST3 + Test-Programm bauen, Tests ohne Stem-Engine laufen lassen, VST3 zum Herunterladen anhängen.
+# Bibliotheken (JUCE 9.0.7, Signalsmith) holt CMake selbst (FetchContent) – libs/ ist nicht im Repository.
+name: Windows
+
+# Nur per Hand (Actions → Windows → Run workflow) und bei Releases
+on:
+  workflow_dispatch:
+  release:
+    types: [published]   # Installer (+ FFmpeg-Quelltext) an das Release hängen
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # nur für das Hochladen des Installers ans Release
+
+jobs:
+  # eigenes minimales LGPL-ffmpeg statt BtbN – aus dem in Tools/ffmpeg/VERSION gepinnten
+  # Quell-Tarball, ohne externe Bibliotheken, per mingw-w64 cross-kompiliert. Cache nach Tarball-Hash + Bauskript.
+  ffmpeg:
+    # das Release mit dem Stem-Modell braucht keinen Installer
+    if: ${{ github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read ffmpeg version
+        id: ver
+        run: grep -E '^(FFMPEG_TAG|SOURCE_TAR_SHA256)=' Tools/ffmpeg/VERSION | tr 'A-Z' 'a-z' >> "$GITHUB_OUTPUT"
+
+      - name: Cache ffmpeg build
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-out
+          key: ffmpeg-win64-${{ steps.ver.outputs.source_tar_sha256 }}-${{ hashFiles('Tools/ffmpeg/build.sh', 'Tools/ffmpeg/VERSION') }}
+
+      - name: Build ffmpeg (mingw-w64)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mingw-w64 nasm
+          Tools/ffmpeg/build.sh win64 "$RUNNER_TEMP/ffmpeg-work"
+          mkdir -p ffmpeg-out
+          cp "$RUNNER_TEMP"/ffmpeg-work/out/* ffmpeg-out/
+
+      - name: Check ffmpeg
+        run: |
+          ls -l ffmpeg-out
+          echo "ffmpeg.exe size: $(stat -c %s ffmpeg-out/ffmpeg.exe) bytes"
+          cat ffmpeg-out/configure-line.txt
+          if grep -Eq -- '--enable-(gpl|nonfree|version3)' ffmpeg-out/configure-line.txt; then echo "not LGPL-2.1" >&2; exit 1; fi
+          test -f "ffmpeg-out/ffmpeg-${{ steps.ver.outputs.ffmpeg_tag }}-src.tar.gz"
+          echo "### ffmpeg.exe: $(stat -c %s ffmpeg-out/ffmpeg.exe) bytes" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-win64
+          path: ffmpeg-out/*
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: ffmpeg
+    # Bauen + Tests laufen auch, wenn der ffmpeg-Job scheitert; nur der Installer braucht ffmpeg.
+    if: ${{ !cancelled() && (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')) }}
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download ffmpeg
+        if: needs.ffmpeg.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-win64
+          path: build/ffmpeg
+
+      - name: Cache libraries
+        uses: actions/cache@v4
+        with:
+          path: build/_deps/*-src
+          key: deps-juce-9.0.7-stretch-1.4.0-linear-0.6.4
+
+      # Build-Nummer + Zeit wie auf dem Mac (steht im Plugin-Fenster und in Setup)
+      - name: Build stamp
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build\generated | Out-Null
+          "#pragma once`n#define DIG_BUILD_NUMBER ${{ github.run_number }}`n#define DIG_BUILD_TIME `"$(Get-Date -Format 'dd.MM. HH:mm') R`"" | Set-Content -Encoding ascii build\generated\BuildStamp.h
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel --target DIG_VST3 DIG_Standalone DigTests
+
+      - name: Test
+        shell: pwsh
+        run: |
+          $exe = "build\DigTests_artefacts\Release\DigTests.exe"
+          Get-Item $exe | Format-List FullName, Length
+          # Gruppenliste wird nur in Tools/ci-test-groups.txt gepflegt (auch von linux.yml gelesen)
+          $groups = (Get-Content Tools\ci-test-groups.txt | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') }) -join ','
+          Write-Host "Testgruppen: $groups"
+          & $exe --only "$groups"
+          $code = $LASTEXITCODE
+          Write-Host ("DigTests exit code: {0} (0x{0:X8})" -f $code)
+          exit $code
+
+      - name: Build installer
+        if: needs.ffmpeg.result == 'success'
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path CMakeLists.txt -Pattern 'project\(DIG VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $stage = "build\installer-stage"
+          New-Item -ItemType Directory -Force "$stage\licenses", "build\dist" | Out-Null
+          Copy-Item -Recurse "build\DIG_artefacts\Release\VST3\Crate Cat.vst3" $stage
+          Copy-Item "build\DIG_artefacts\Release\Standalone\Crate Cat.exe" $stage
+          # yt-dlp: offizieller Windows-Build, geprüft gegen SHA2-256SUMS
+          $base = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+          Invoke-WebRequest "$base/yt-dlp.exe" -OutFile "$stage\yt-dlp.exe"
+          $sums = (Invoke-WebRequest "$base/SHA2-256SUMS").Content
+          if ($sums -is [byte[]]) { $sums = [Text.Encoding]::UTF8.GetString($sums) }
+          $want = ($sums -split "`n" | Where-Object { $_ -match '^([0-9a-f]{64})\s+\*?yt-dlp\.exe\s*$' } | ForEach-Object { $Matches[1] }) | Select-Object -First 1
+          $have = (Get-FileHash "$stage\yt-dlp.exe" -Algorithm SHA256).Hash.ToLower()
+          if (-not $want -or $want -ne $have) { throw "yt-dlp.exe checksum mismatch" }
+          # ffmpeg: eigener Minimal-Build aus dem Job "ffmpeg" (nur ffmpeg.exe, LGPL-2.1-or-later).
+          # Positiv-Prüfung (C3): läuft, eigener Minimal-Build (--disable-everything), nie gpl/nonfree/version3.
+          Copy-Item build\ffmpeg\ffmpeg.exe $stage
+          Copy-Item build\ffmpeg\ffmpeg-LICENSE.txt "$stage\licenses\"
+          $ffVersion = & "$stage\ffmpeg.exe" -hide_banner -version
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg.exe does not run" }
+          $ffCfg = $ffVersion -join "`n"
+          if ($ffCfg -match '--enable-(gpl|nonfree|version3)') { throw "ffmpeg build is not LGPL-2.1-or-later" }
+          if (-not ($ffCfg -match '--disable-everything')) { throw "ffmpeg.exe is not the minimal build" }
+          $ffSrc = Get-Item build\ffmpeg\ffmpeg-*-src.tar.gz
+          $ffVer = @{}; Get-Content Tools\ffmpeg\VERSION | Where-Object { $_ -match '^([A-Z0-9_]+)=(.*)$' } | ForEach-Object { $ffVer[$Matches[1]] = $Matches[2] }
+          # alle Lizenztexte (u. a. Barlow-/Nunito-Sans-OFL der eingebetteten Schriften). ffmpeg-NOTICE wird
+          # unten einzeln kopiert und ergänzt; demucs-LICENSE nur auf dem Mac (Windows hat keine Stem-Engine).
+          Copy-Item Tools\installer\licenses\* "$stage\licenses\" -Exclude ffmpeg-NOTICE.txt, demucs-LICENSE.txt
+          Copy-Item Tools\installer\licenses\ffmpeg-NOTICE.txt "$stage\licenses\"
+          Add-Content "$stage\licenses\ffmpeg-NOTICE.txt" @(
+            "FFmpeg tag: $($ffVer.FFMPEG_TAG) (commit $($ffVer.FFMPEG_COMMIT))",
+            "Source archive: $($ffSrc.Name) (sha256 of the uncompressed tar: $($ffVer.SOURCE_TAR_SHA256); file sha256: $((Get-FileHash $ffSrc -Algorithm SHA256).Hash.ToLower()))",
+            "Build: " + ($ffVersion | Select-Object -First 1),
+            "Configure line: " + (Get-Content build\ffmpeg\configure-line.txt -Raw).Trim())
+          Write-Host ("ffmpeg: " + ($ffVersion | Select-Object -First 1) + ", ffmpeg.exe " + (Get-Item "$stage\ffmpeg.exe").Length + " bytes")
+          Copy-Item LICENSE.md "$stage\licenses\CrateCat-LICENSE.txt"
+          Copy-Item build\_deps\signalsmith_stretch-src\LICENSE.txt "$stage\licenses\signalsmith-stretch-LICENSE.txt"
+          Copy-Item build\_deps\signalsmith_linear-src\LICENSE.txt "$stage\licenses\signalsmith-linear-LICENSE.txt"
+          Copy-Item build\_deps\juce-src\modules\juce_audio_processors_headless\format_types\VST3_SDK\LICENSE.txt "$stage\licenses\vst3sdk-LICENSE.txt"
+          # jede Lizenzdatei aus Tools/installer/licenses (außer demucs) muss im Paket liegen
+          Get-ChildItem Tools\installer\licenses -File | Where-Object { $_.Name -ne 'demucs-LICENSE.txt' } | ForEach-Object {
+            if (-not (Test-Path "$stage\licenses\$($_.Name)")) { throw "license missing in installer: $($_.Name)" } }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc /Q "/DVersion=$ver" "/DStage=$((Resolve-Path $stage).Path)" "/DOut=$((Resolve-Path build\dist).Path)" Tools\installer\windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem build\dist | Format-Table Name, Length
+
+      - name: Upload installer
+        if: needs.ffmpeg.result == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CrateCat-Windows-Installer
+          path: build/dist/*.exe
+
+      - name: Attach installer to release
+        if: github.event_name == 'release' && needs.ffmpeg.result == 'success'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # mit dem FFmpeg-Quell-Tarball (LGPL: Quelltext dort, wo die Binärdatei angeboten wird)
+        run: gh release upload "${{ github.event.release.tag_name }}" (Get-ChildItem build\dist\*.exe).FullName (Get-Item build\ffmpeg\ffmpeg-*-src.tar.gz).FullName --clobber --repo "${{ github.repository }}"
+
+      - name: Upload VST3
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CrateCat-Windows-VST3
+          path: build/DIG_artefacts/Release/VST3/Crate Cat.vst3
+          if-no-files-found: warn

@@ -1,0 +1,2 @@
+yt-dlp (https://github.com/yt-dlp/yt-dlp) is released into the public domain under the Unlicense.
+Crate Cat ships the official, unmodified release build and starts it as a separate program.

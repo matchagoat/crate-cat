@@ -1,0 +1,23 @@
+FFmpeg (https://ffmpeg.org) - ffmpeg.exe, Windows only
+
+Crate Cat's Windows installer ships a minimal build of the ffmpeg command-line program, compiled by Crate Cat's
+own CI from the unmodified FFmpeg source release named below. Crate Cat does not link against FFmpeg:
+yt-dlp starts ffmpeg.exe as a separate program to convert the downloaded audio to FLAC (Windows
+cannot open YouTube's M4A audio on its own).
+
+The build contains only FFmpeg's own code - no external libraries - and only the parts Crate Cat needs:
+reading M4A/MP4, WebM/Matroska, Ogg and MP3 files, decoding AAC, Opus, Vorbis and MP3, and writing
+FLAC. It is configured without --enable-gpl, --enable-nonfree and --enable-version3.
+
+License: GNU Lesser General Public License, version 2.1 or later (LGPL-2.1-or-later), see
+ffmpeg-LICENSE.txt (COPYING.LGPLv2.1 from the FFmpeg source).
+
+Source code (corresponding source of this exact build):
+- The FFmpeg source archive that was compiled is attached to every Crate Cat release on GitHub that
+  contains the Windows installer (file "ffmpeg-<tag>-src.tar.gz"). Its tag, commit and SHA-256 are
+  listed below; the same archive is available from https://github.com/FFmpeg/FFmpeg (tag below) and
+  https://ffmpeg.org/download.html.
+- Build script: Tools/ffmpeg/build.sh and Tools/ffmpeg/VERSION in the Crate Cat source repository
+  (cross-compiled on Ubuntu with mingw-w64, statically linked, stripped). The exact configure line
+  is listed below.
+

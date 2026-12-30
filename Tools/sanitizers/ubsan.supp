@@ -1,0 +1,2 @@
+# UBSAN-Unterdrückungen für die Linux-CI (.github/workflows/linux.yml). Nur Fehlalarme aus JUCE/Systembibliotheken
+# eintragen, nie Befunde aus Source/. Je Eintrag eine Zeile Begründung. Stand A5: keine nötig.

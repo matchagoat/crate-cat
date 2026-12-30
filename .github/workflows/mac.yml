@@ -1,0 +1,64 @@
+# Mac-Installer (.pkg, Apple Silicon): bauen, testen, pluginval, Paket; bei einem Release wird es dort angehängt.
+name: macOS
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # nur für das Hochladen des Installers ans Release
+
+jobs:
+  build:
+    # das Release mit dem Stem-Modell braucht keinen Installer
+    if: ${{ github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v') }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      DIG_SKIP_STEM_TESTDATA: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get libraries
+        run: |
+          command -v ninja >/dev/null || brew install --quiet ninja
+          git clone -q --depth 1 --branch 9.0.7 https://github.com/juce-framework/JUCE.git libs/JUCE
+          git clone -q --depth 1 --branch 1.4.0 https://github.com/Signalsmith-Audio/signalsmith-stretch.git libs/signalsmith-stretch-1.4.0
+          git clone -q --depth 1 --branch 0.6.4 https://github.com/Signalsmith-Audio/linear.git libs/signalsmith-linear-0.6.4
+
+      - name: Build and package
+        run: |
+          mkdir -p "$HOME/Library/Developer/DIG-Build"
+          echo "${{ github.run_number }}" > "$HOME/Library/Developer/DIG-Build/.build_number"
+          ./Tools/package-mac.sh
+
+      - name: Test
+        run: |
+          BUILD="$HOME/Library/Developer/DIG-Build-Release"
+          groups=$(grep -v '^#' Tools/ci-test-groups.txt | grep -v '^\s*$' | paste -sd, -)
+          "$BUILD/DigTests_artefacts/Release/DigTests" --only "$groups" > "$BUILD/tests.log" 2>&1 || { grep -A2 '^!!! Test' "$BUILD/tests.log" | head -40; tail -5 "$BUILD/tests.log"; exit 1; }
+          grep '^Ergebnis' "$BUILD/tests.log"
+
+      - name: pluginval
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/pluginval.zip" https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip
+          unzip -qo "$RUNNER_TEMP/pluginval.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/pluginval.app/Contents/MacOS/pluginval" --strictness-level 5 --validate \
+            "$HOME/Library/Developer/DIG-Build-Release/DIG_artefacts/Release/VST3/Crate Cat.vst3" > pluginval.log 2>&1 || { tail -30 pluginval.log; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrateCat-Mac-Installer
+          path: ~/Library/Developer/DIG-Build-Release/dist/*.pkg
+          if-no-files-found: error
+
+      - name: Attach installer to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "$HOME"/Library/Developer/DIG-Build-Release/dist/*.pkg --clobber --repo "${{ github.repository }}"

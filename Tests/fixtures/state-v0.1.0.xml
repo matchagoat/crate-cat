@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<DIG stateVersion="2" pluginVersion="0.1.0" filePath="/Users/digger/Music/DIG/Records/dQw4w9WgXcQ/Soul Record.wav"
+     manualBpm="93.5" digFilter="{&quot;countries&quot;: [&quot;Brazil&quot;], &quot;decades&quot;: [1970], &quot;yearFrom&quot;: 0, &quot;yearTo&quot;: 0, &quot;popularity&quot;: &quot;any&quot;, &quot;styles&quot;: [&quot;jazz&quot;]}">
+  <PARAM id="gate" value="0.0"/>
+  <PARAM id="keylock" value="5.0"/>
+  <PARAM id="mode" value="1.0"/>
+  <PARAM id="output" value="-6.5"/>
+  <PARAM id="pitch" value="3.5"/>
+  <PARAM id="solo_bass" value="0.0"/>
+  <PARAM id="solo_drums" value="1.0"/>
+  <PARAM id="solo_music" value="0.0"/>
+  <PARAM id="solo_vox" value="0.0"/>
+  <PARAM id="stem_bass" value="1.0"/>
+  <PARAM id="stem_drums" value="1.0"/>
+  <PARAM id="stem_lock" value="1.0"/>
+  <PARAM id="stem_music" value="1.0"/>
+  <PARAM id="stem_vox" value="0.0"/>
+  <PARAM id="tape" value="1.0"/>
+  <PARAM id="tilt" value="-0.4000000357627869"/>
+  <CHOPS numFrames="4320000">
+    <PAD start="2328048" length="460800" bars="4" firstStart="24048" firstLength="460800"
+         firstBars="4" alternative="1"/>
+    <PAD start="600048" length="115200" bars="1" firstStart="600048" firstLength="115200"
+         firstBars="1" alternative="0"/>
+    <PAD start="1521648" length="460800" bars="4" firstStart="1867248"
+         firstLength="460800" firstBars="4" alternative="1"/>
+    <PAD start="3134448" length="115200" bars="1" firstStart="3134448"
+         firstLength="115200" firstBars="1" alternative="0"/>
+    <PAD start="3249648" length="460800" bars="4" firstStart="3249648"
+         firstLength="460800" firstBars="4" alternative="0"/>
+    <PAD start="4056048" length="115200" bars="1" firstStart="4056048"
+         firstLength="115200" firstBars="1" alternative="0"/>
+    <PAD start="945648" length="460800" bars="4" firstStart="945648" firstLength="460800"
+         firstBars="4" alternative="0"/>
+  </CHOPS>
+  <TAKE length="8.0">
+    <HIT pad="0" beat="0.0" len="1.0"/>
+    <HIT pad="3" beat="2.5" len="0.5"/>
+    <HIT pad="6" beat="7.75" len="0.25"/>
+  </TAKE>
+  <CRATE>
+    <ENTRY path="/Users/digger/Music/DIG/Records/dQw4w9WgXcQ/Soul Record.wav"
+           title="Drums 100" bpm="100.0053526159889" key="A" length="90.0"/>
+  </CRATE>
+</DIG>
