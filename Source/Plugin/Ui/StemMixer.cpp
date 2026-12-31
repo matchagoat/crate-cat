@@ -1,6 +1,7 @@
 #include "Plugin/Ui/StemMixer.h"
 #include "Plugin/Theme.h"
 #include "Plugin/Ui/Drawing.h"
+#include "Core/Installer.h"
 
 #include <algorithm>
 
@@ -128,13 +129,19 @@ void StemBadge::setStatus (const StemStatus& s)
                                  tip = s.padsReady ? dig::theme::text ("All 7 pads separated – the mixer works everywhere. The rest of the record is still running.")
                                                    : dig::theme::text ("Crate Cat separates the pad spots first (the selected one first), then the rest. Done: ")
                                                          + juce::String (s.padsDone) + dig::theme::text (" of 7 pads");
+                                #if JUCE_MAC
                                  tip += s.accelerated ? dig::theme::text (" · running on the Apple chip (Core ML)")
                                                       : dig::theme::text (" · running on the CPU (preparing Core ML)");
+                                #else
+                                 tip += dig::theme::text (" · running on the CPU");
+                                #endif
+                                 if (const auto note = dig::install::stemSpeedNote(); note.isNotEmpty())
+                                     tip += "\n" + note;
                                  break;
         case State::ready:       if (s.fromCache)
                                  {
                                      newText = "done " + dig::theme::text ("·") + " cached";
-                                     tip = dig::theme::text ("This record was separated before – the stems come from the cache (~/Library/Caches/Crate Cat)");
+                                     tip = dig::theme::text ("This record was separated before – the stems come from the cache");
                                  }
                                  else
                                  {

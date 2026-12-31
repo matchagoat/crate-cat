@@ -1,18 +1,30 @@
 #include "OnnxStemModel.h"
+#include "Paths.h"
 #include "StemSpectrum.h"
 
 #if DIG_HAS_ONNX
 
-// ONNX Runtime ohne Link-Abhängigkeit: Die Funktionstabelle holen wir selbst (dlopen + OrtGetApiBase).
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX 1
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN 1
+ #endif
+ #include <windows.h>
+ #include <malloc.h>
+#else
+ #include <dlfcn.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
+#endif
+
+// ONNX Runtime ohne Link-Abhängigkeit: Die Funktionstabelle holen wir selbst (dlopen/LoadLibrary + OrtGetApiBase).
 #define ORT_API_MANUAL_INIT
 #include <onnxruntime_cxx_api.h>
 #include <onnxruntime_session_options_config_keys.h>
 
-#include <dlfcn.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -27,11 +39,77 @@ namespace dig
 {
     namespace
     {
-        bool fileExists (const std::string& path)
+        // Pfade sind überall UTF-8 (std::string); Windows braucht sie für ONNX Runtime und LoadLibrary als UTF-16
+        juce::File toFile (const std::string& path) { return juce::File (juce::String::fromUTF8 (path.c_str())); }
+        bool fileExists (const std::string& path) { return toFile (path).existsAsFile(); }
+
+        std::string environment (const char* name)
         {
-            struct stat st {};
-            return ::stat (path.c_str(), &st) == 0 && S_ISREG (st.st_mode);
+            return juce::SystemStats::getEnvironmentVariable (name, {}).toStdString();
         }
+
+        bool isComplete (const std::string& dir)
+        {
+            return fileExists (dir + "/" + OnnxStemModel::kRuntimeName) && fileExists (dir + "/htdemucs.onnx");
+        }
+
+       #if JUCE_WINDOWS
+        void* openLibrary (const std::string& path, std::string& error)
+        {
+            // Nur mit vollem Pfad: Windows bringt eine eigene, ältere onnxruntime.dll in System32 mit
+            const auto full = toFile (path).getFullPathName();
+            const auto handle = ::LoadLibraryExW (full.toWideCharPointer(), nullptr,
+                                                  LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+            if (handle == nullptr)
+            {
+                const auto code = ::GetLastError();
+                error = code == ERROR_MOD_NOT_FOUND
+                            ? std::string ("Cannot load ONNX Runtime: the Microsoft Visual C++ runtime is missing - run the Crate Cat installer again")
+                            : "Cannot load ONNX Runtime (Windows error " + std::to_string (code) + ")";
+                return nullptr;
+            }
+            // Ab hier laufen eigene Threads (Schlaf-Wächter, ONNX Runtime): Das Plugin darf nie mehr entladen werden,
+            // auch wenn die DAW die letzte Instanz entfernt – sonst liefe der Wächter in entladenen Code.
+            HMODULE self = nullptr;
+            ::GetModuleHandleExW (GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                                  reinterpret_cast<LPCWSTR> (&openLibrary), &self);
+            return handle;
+        }
+        void* findSymbol (void* library, const char* name)
+        {
+            return reinterpret_cast<void*> (::GetProcAddress (static_cast<HMODULE> (library), name));
+        }
+        size_t systemPageSize() { SYSTEM_INFO info {}; ::GetSystemInfo (&info); return (size_t) info.dwPageSize; }
+        void* systemAllocate (size_t size) { return ::VirtualAlloc (nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); }
+        void systemFree (void* base, size_t) { ::VirtualFree (base, 0, MEM_RELEASE); }
+        void* alignedAllocate (size_t size, size_t alignment) { return ::_aligned_malloc (size, alignment); }
+        void alignedFree (void* base) { ::_aligned_free (base); }
+       #else
+        void* openLibrary (const std::string& path, std::string& error)
+        {
+            void* handle = ::dlopen (path.c_str(), RTLD_NOW | RTLD_LOCAL);
+            if (handle == nullptr)
+            {
+                const char* why = ::dlerror();
+                error = std::string ("Cannot load ONNX Runtime: ") + (why != nullptr ? why : path);
+            }
+            return handle;
+        }
+        void* findSymbol (void* library, const char* name) { return ::dlsym (library, name); }
+        size_t systemPageSize() { return (size_t) ::getpagesize(); }
+        void* systemAllocate (size_t size)
+        {
+            void* base = ::mmap (nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+            return base == MAP_FAILED ? nullptr : base;
+        }
+        void systemFree (void* base, size_t size) { ::munmap (base, size); }
+        void* alignedAllocate (size_t size, size_t alignment)
+        {
+            void* base = nullptr;
+            return ::posix_memalign (&base, alignment, size) == 0 ? base : nullptr;
+        }
+        void alignedFree (void* base) { std::free (base); }
+       #endif
 
         // ONNX Runtime genau einmal pro Prozess laden; danach bleibt sie geladen (kein dlclose – sicher bei mehreren Instanzen).
         const OrtApi* loadRuntime (const std::string& dylibPath, std::string& error)
@@ -42,15 +120,11 @@ namespace dig
             if (api != nullptr)
                 return api;
 
-            void* handle = ::dlopen (dylibPath.c_str(), RTLD_NOW | RTLD_LOCAL);
+            void* handle = openLibrary (dylibPath, error);
             if (handle == nullptr)
-            {
-                const char* why = ::dlerror();
-                error = std::string ("Cannot load ONNX Runtime: ") + (why != nullptr ? why : dylibPath);
                 return nullptr;
-            }
-            using GetApiBase = const OrtApiBase* (*)();
-            auto getBase = reinterpret_cast<GetApiBase> (::dlsym (handle, "OrtGetApiBase"));
+            using GetApiBase = const OrtApiBase* (ORT_API_CALL*)();
+            auto getBase = reinterpret_cast<GetApiBase> (findSymbol (handle, "OrtGetApiBase"));
             const OrtApi* candidate = getBase != nullptr ? getBase()->GetApi (ORT_API_VERSION) : nullptr;
             if (candidate == nullptr)
             {
@@ -67,7 +141,7 @@ namespace dig
     {
         // Speicher für ONNX Runtime. macOS' malloc behält freigegebene große Blöcke im Prozess (gemessen: nach der
         // Trennung blieben 1,3 GB „Malloc Large (empty)“ stehen, sichtbar in der Aktivitätsanzeige der DAW). Große Blöcke
-        // holen wir deshalb direkt vom System (mmap). Freigegebene kommen in einen eigenen Vorrat: jeder Abschnitt braucht
+        // holen wir deshalb direkt vom System (mmap, Windows: VirtualAlloc). Freigegebene kommen in einen eigenen Vorrat: jeder Abschnitt braucht
         // dieselben Größen wieder (ohne Vorrat 14 % langsamer, frische Seiten). Nach jeder Trennung geht der Vorrat ans
         // System zurück (trim). Kleine Blöcke wie bisher über malloc.
         // Jeder Block hat davor seine Größe stehen; Rückgabe-Adressen sind auf 64 Byte (klein) bzw. eine Seite (groß) ausgerichtet.
@@ -88,7 +162,7 @@ namespace dig
                                                                       const_cast<OrtMemoryInfo**> (&info)));
             }
 
-            static size_t pageSize() { static const size_t size = (size_t) ::getpagesize(); return size; }
+            static size_t pageSize() { static const size_t size = systemPageSize(); return size; }
 
             // Vorrat freigegebener großer Blöcke (Größe, Basis-Adresse). ONNX Runtime ruft aus mehreren Threads.
             static constexpr size_t kMaxSpare = size_t (2) << 30;   // Sicherheitsgrenze, falls trim ausbleibt
@@ -105,7 +179,7 @@ namespace dig
                     spareBytes() = 0;
                 }
                 for (const auto& [size, base] : blocks)
-                    ::munmap (base, size + pageSize());
+                    systemFree (base, size + pageSize());
             }
 
             static void* ORT_API_CALL allocate (OrtAllocator*, size_t size)
@@ -129,15 +203,15 @@ namespace dig
                     }
                     if (user != nullptr)
                         return user;   // Größe steht schon davor
-                    void* base = ::mmap (nullptr, size + pageSize(), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-                    if (base == MAP_FAILED)
+                    void* base = systemAllocate (size + pageSize());
+                    if (base == nullptr)
                         return nullptr;
                     user = static_cast<char*> (base) + pageSize();
                 }
                 else
                 {
-                    void* base = nullptr;
-                    if (::posix_memalign (&base, kSmallHeader, size + kSmallHeader) != 0)
+                    void* base = alignedAllocate (size + kSmallHeader, kSmallHeader);
+                    if (base == nullptr)
                         return nullptr;
                     user = static_cast<char*> (base) + kSmallHeader;
                 }
@@ -162,17 +236,17 @@ namespace dig
                             return;
                         }
                     }
-                    ::munmap (user - pageSize(), size + pageSize());
+                    systemFree (user - pageSize(), size + pageSize());
                 }
                 else
-                    std::free (user - kSmallHeader);
+                    alignedFree (user - kSmallHeader);
             }
         };
 
         // Einmal pro Umgebung anmelden; die Sitzungen nutzen ihn über „session.use_env_allocators“. Lebt bis Prozessende.
         bool registerReturningAllocator (Ort::Env& env)
         {
-            if (const char* off = std::getenv ("DIG_ORT_MALLOC"); off != nullptr && *off != 0)   // Vergleich: wie vor 8.3
+            if (! environment ("DIG_ORT_MALLOC").empty())   // Vergleich: wie vor 8.3
                 return false;
             auto* allocator = new ReturningAllocator();
             if (OrtStatus* status = Ort::GetApi().RegisterAllocator (env, allocator))
@@ -216,7 +290,7 @@ namespace dig
             if (envAllocator)
                 options.AddConfigEntry (kOrtSessionOptionsConfigUseEnvAllocators, "1");   // ReturningAllocator
             options.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
-            options.SetIntraOpNumThreads (OnnxStemModel::kThreads);
+            options.SetIntraOpNumThreads (OnnxStemModel::numThreads());
             options.SetInterOpNumThreads (1);
             // Ohne Speicher-Pool: Spitze 3,2 statt 5,4 GB bei nur ~5 % mehr Rechenzeit (gemessen, 4.3) – wichtig neben der DAW
             options.DisableCpuMemArena();
@@ -226,9 +300,9 @@ namespace dig
             if (coreMl)
             {
                 // Gemessen: ALL 13,3× Echtzeit, CPUAndGPU 7,5×, CPUAndNeuralEngine 6,4×, nur CPU 6,1× – Genauigkeit gleich
-                const char* units = std::getenv ("DIG_STEMS_EP");
+                const auto units = environment ("DIG_STEMS_EP");
                 options.AppendExecutionProvider ("CoreML", { { "ModelFormat", "MLProgram" },
-                                                             { "MLComputeUnits", units != nullptr && *units != 0 ? units : "ALL" },
+                                                             { "MLComputeUnits", units.empty() ? "ALL" : units.c_str() },
                                                              { "ModelCacheDirectory", OnnxStemModel::coreMlCacheDirectory() } });
             }
             return options;
@@ -236,8 +310,20 @@ namespace dig
 
         bool coreMlWanted()
         {
-            const char* ep = std::getenv ("DIG_STEMS_EP");
-            return ep == nullptr || std::string (ep) != "CPU";
+           #if JUCE_MAC
+            return environment ("DIG_STEMS_EP") != "CPU";
+           #else
+            return false;   // Windows: vorerst nur Prozessor (Grafikkarte folgt)
+           #endif
+        }
+
+        Ort::Session openSession (Ort::Env& env, const std::string& modelPath, const Ort::SessionOptions& options)
+        {
+           #if JUCE_WINDOWS
+            return Ort::Session (env, toFile (modelPath).getFullPathName().toWideCharPointer(), options);
+           #else
+            return Ort::Session (env, modelPath.c_str(), options);
+           #endif
         }
 
         // Der Hintergrund-Thread fürs Core-ML-Vorbereiten. Beim Beenden des Prozesses warten wir auf ihn (atexit, läuft vor
@@ -261,10 +347,14 @@ namespace dig
         }
     }
 
-    std::string OnnxStemModel::coreMlCacheDirectory()
+    int OnnxStemModel::numThreads()
     {
-        const char* home = std::getenv ("HOME");
-        return std::string (home != nullptr ? home : "") + "/Library/Caches/Crate Cat/CoreML";
+       #if JUCE_MAC
+        return kThreads;
+       #else
+        // Ohne Core ML rechnet der Prozessor die ganze Trennung: die Hälfte der Kerne (mind. 2, höchstens 6), der Rest bleibt der DAW
+        return std::clamp ((int) std::thread::hardware_concurrency() / 2, 2, 6);
+       #endif
     }
 
     bool OnnxStemModel::isAccelerated() const noexcept { return impl->accelerated.load(); }
@@ -289,7 +379,7 @@ namespace dig
         {
             try
             {
-                Ort::Session fast (env, modelPath.c_str(), makeOptions (true, envAllocator));
+                Ort::Session fast = openSession (env, modelPath, makeOptions (true, envAllocator));
                 Ort::Session old { nullptr };
                 {
                     const std::lock_guard<std::mutex> runLock (runMutex);   // nie mitten in einem Abschnitt
@@ -353,27 +443,20 @@ namespace dig
 
     std::string OnnxStemModel::userDirectory()
     {
-        if (const char* overrideDir = std::getenv ("DIG_STEMS_DIR"); overrideDir != nullptr && *overrideDir != 0)
-            return overrideDir;
-        const char* home = std::getenv ("HOME");
-        return std::string (home != nullptr ? home : "") + "/Library/Application Support/Crate Cat/stems";
+        const auto fromEnvironment = environment ("DIG_STEMS_DIR");
+        return fromEnvironment.empty() ? dig::paths::appData().getChildFile ("stems").getFullPathName().toStdString() : fromEnvironment;
     }
 
     std::string OnnxStemModel::defaultDirectory()
     {
         const auto own = userDirectory();
-        const auto complete = [] (const std::string& d) { return fileExists (d + "/libonnxruntime.dylib") && fileExists (d + "/htdemucs.onnx"); };
-        if (std::getenv ("DIG_STEMS_DIR") != nullptr || complete (own))
+        if (! environment ("DIG_STEMS_DIR").empty() || isComplete (own))
             return own;
-        const std::string shared = "/Library/Application Support/Crate Cat/stems";   // vom Installer (pkg)
-        return complete (shared) ? shared : own;
+        const auto shared = dig::paths::sharedData().getChildFile ("stems").getFullPathName().toStdString();   // vom Installer
+        return isComplete (shared) ? shared : own;
     }
 
-    bool OnnxStemModel::isInstalled()
-    {
-        const auto dir = defaultDirectory();
-        return fileExists (dir + "/libonnxruntime.dylib") && fileExists (dir + "/htdemucs.onnx");
-    }
+    bool OnnxStemModel::isInstalled() { return isComplete (defaultDirectory()); }
 
     std::shared_ptr<OnnxStemModel> OnnxStemModel::shared (std::string& error)
     {
@@ -387,7 +470,7 @@ namespace dig
             return instance;
 
         const auto dir = defaultDirectory();
-        const auto dylib = dir + "/libonnxruntime.dylib";
+        const auto dylib = dir + "/" + kRuntimeName;
         const auto modelPath = dir + "/htdemucs.onnx";
         if (! fileExists (dylib) || ! fileExists (modelPath))
         {
@@ -403,13 +486,15 @@ namespace dig
             model->impl = std::make_unique<Impl>();
             const bool envAllocator = registerReturningAllocator (model->impl->env);
             model->impl->returnsMemory = envAllocator;
-            model->impl->session = Ort::Session (model->impl->env, modelPath.c_str(), makeOptions (false, envAllocator));
+            model->impl->session = openSession (model->impl->env, modelPath, makeOptions (false, envAllocator));
             instance = model;
 
             model->impl->modelPath = modelPath;
             model->impl->envAllocator = envAllocator;
             model->impl->startUpgrade();
+           #if ! JUCE_WINDOWS
             std::atexit (joinUpgradeAtExit);
+           #endif
 
             Impl* impl = model->impl.get();   // das Modell lebt bis Prozessende (siehe oben)
             stopSleeper = new std::function<void()> ([impl]
@@ -421,7 +506,11 @@ namespace dig
                 impl->sleeperWake.notify_all();
             });
             sleeperThread = new std::thread ([impl] { impl->sleeperLoop(); });
+           #if ! JUCE_WINDOWS
+            // Nicht unter Windows: Dort liefe das in einer DLL erst, wenn Windows alle anderen Threads schon beendet hat
+            // (Sperren könnten für immer belegt sein). Der Prozess räumt ohnehin auf.
             std::atexit (joinSleeperAtExit);   // läuft vor joinUpgradeAtExit (umgekehrte Reihenfolge)
+           #endif
             return instance;
         }
         catch (const Ort::Exception& e)
@@ -444,7 +533,7 @@ namespace dig
             if (impl->asleep.load())
             {
                 // Aufwachen: sofort auf der CPU (0,2 s), Core ML übernimmt wieder im Hintergrund (aus dem Cache ~5–7 s)
-                impl->session = Ort::Session (impl->env, impl->modelPath.c_str(), makeOptions (false, impl->envAllocator));
+                impl->session = openSession (impl->env, impl->modelPath, makeOptions (false, impl->envAllocator));
                 impl->asleep = false;
                 ++impl->wakeCount;
                 impl->startUpgrade();   // wartet erst auf runMutex, wenn Core ML bereit ist
@@ -471,8 +560,7 @@ namespace dig
 }
 
 #else
-// Windows: noch ohne Stem-Engine. Gleiche Schnittstelle, meldet nur „nicht verfügbar“ (Mischpult bleibt aus).
-#include "Paths.h"
+// Ohne ONNX Runtime gebaut (Linux). Gleiche Schnittstelle, meldet nur „nicht verfügbar“ (Mischpult bleibt aus).
 
 namespace dig
 {
@@ -497,7 +585,7 @@ namespace dig
     }
     bool OnnxStemModel::isAccelerated() const noexcept { return false; }
     bool OnnxStemModel::waitForAcceleration (int) const { return false; }
-    std::string OnnxStemModel::coreMlCacheDirectory() { return dig::paths::caches().getChildFile ("CoreML").getFullPathName().toStdString(); }
+    int OnnxStemModel::numThreads() { return kThreads; }
     bool OnnxStemModel::returnsMemory() const noexcept { return false; }
     void OnnxStemModel::releaseScratch() {}
     bool OnnxStemModel::isAsleep() const noexcept { return false; }
@@ -505,3 +593,8 @@ namespace dig
     int OnnxStemModel::getWakeCount() const noexcept { return 0; }
 }
 #endif
+
+std::string dig::OnnxStemModel::coreMlCacheDirectory()
+{
+    return dig::paths::caches().getChildFile ("CoreML").getFullPathName().toStdString();
+}

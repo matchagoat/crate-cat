@@ -1,4 +1,4 @@
-# Windows: VST3 + Test-Programm bauen, Tests ohne Stem-Engine laufen lassen, VST3 zum Herunterladen anhängen.
+# Windows: VST3 + Test-Programm bauen, Tests (mit echter Stem-Engine) laufen lassen, VST3 zum Herunterladen anhängen.
 # Bibliotheken (JUCE 9.0.7, Signalsmith) holt CMake selbst (FetchContent) – libs/ ist nicht im Repository.
 name: Windows
 
@@ -82,7 +82,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/_deps/*-src
-          key: deps-juce-9.0.7-stretch-1.4.0-linear-0.6.4
+          key: deps-juce-9.0.7-stretch-1.4.0-linear-0.6.4-ort-1.32.0
 
       # Build-Nummer + Zeit wie auf dem Mac (steht im Plugin-Fenster und in Setup)
       - name: Build stamp
@@ -92,7 +92,32 @@ jobs:
           "#pragma once`n#define DIG_BUILD_NUMBER ${{ github.run_number }}`n#define DIG_BUILD_TIME `"$(Get-Date -Format 'dd.MM. HH:mm') R`"" | Set-Content -Encoding ascii build\generated\BuildStamp.h
 
       - name: Configure
-        run: cmake -S . -B build -A x64
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # ONNX Runtime: nur Header, DLL und Lizenzen behalten (Debug-Infos sind 460 MB groß)
+          Remove-Item build\_deps\onnxruntime-src\lib\*.pdb, build\_deps\onnxruntime-src\lib\*.lib -ErrorAction SilentlyContinue
+
+      - name: Cache stem model
+        uses: actions/cache@v4
+        with:
+          path: build/stem-model
+          key: stem-model-${{ hashFiles('Source/Core/Installer.h') }}
+
+      # ONNX Runtime + HTDemucs-Modell (Adresse + Prüfsumme wie im Plugin) – für die Tests und den Installer
+      - name: Stem engine
+        shell: pwsh
+        run: |
+          $src = Get-Content Source\Core\Installer.h -Raw
+          $url = [regex]::Match($src, 'kModelUrl = "([^"]+)"').Groups[1].Value
+          $sha = [regex]::Match($src, 'kModelSha256 = "([0-9a-f]{64})"').Groups[1].Value
+          New-Item -ItemType Directory -Force build\stem-model, build\stems | Out-Null
+          $model = "build\stem-model\htdemucs.onnx"
+          if (-not (Test-Path $model)) { curl.exe -fsSL --retry 3 -o $model $url; if ($LASTEXITCODE -ne 0) { throw "stem model download failed" } }
+          if ((Get-FileHash $model -Algorithm SHA256).Hash.ToLower() -ne $sha) { Remove-Item $model; throw "stem model checksum mismatch" }
+          Copy-Item $model build\stems\
+          Copy-Item build\_deps\onnxruntime-src\lib\onnxruntime.dll build\stems\
 
       - name: Build
         run: cmake --build build --config Release --parallel --target DIG_VST3 DIG_Standalone DigTests
@@ -105,6 +130,8 @@ jobs:
           # Gruppenliste wird nur in Tools/ci-test-groups.txt gepflegt (auch von linux.yml gelesen)
           $groups = (Get-Content Tools\ci-test-groups.txt | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') }) -join ','
           Write-Host "Testgruppen: $groups"
+          $env:DIG_STEMS_DIR = (Resolve-Path build\stems).Path
+          $env:DIG_REQUIRE_STEMS = "1"
           & $exe --only "$groups"
           $code = $LASTEXITCODE
           Write-Host ("DigTests exit code: {0} (0x{0:X8})" -f $code)
@@ -116,9 +143,18 @@ jobs:
         run: |
           $ver = (Select-String -Path CMakeLists.txt -Pattern 'project\(DIG VERSION ([0-9.]+)').Matches[0].Groups[1].Value
           $stage = "build\installer-stage"
-          New-Item -ItemType Directory -Force "$stage\licenses", "build\dist" | Out-Null
+          New-Item -ItemType Directory -Force "$stage\licenses", "$stage\stems", "build\dist" | Out-Null
           Copy-Item -Recurse "build\DIG_artefacts\Release\VST3\Crate Cat.vst3" $stage
           Copy-Item "build\DIG_artefacts\Release\Standalone\Crate Cat.exe" $stage
+          Copy-Item build\stems\onnxruntime.dll, build\stems\htdemucs.onnx "$stage\stems\"
+          Copy-Item build\_deps\onnxruntime-src\LICENSE "$stage\licenses\onnxruntime-LICENSE.txt"
+          Copy-Item build\_deps\onnxruntime-src\ThirdPartyNotices.txt "$stage\licenses\onnxruntime-ThirdPartyNotices.txt"
+          # Visual-C++-Laufzeit von Microsoft (brauchen Plugin und ONNX Runtime) – liegt Visual Studio bei
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $redist = & $vswhere -latest -products * -find "VC\Redist\MSVC\**\vc_redist.x64.exe" | Sort-Object | Select-Object -Last 1
+          if (-not $redist) { throw "vc_redist.x64.exe not found" }
+          if ((Get-AuthenticodeSignature $redist).Status -ne 'Valid') { throw "vc_redist.x64.exe signature invalid" }
+          Copy-Item $redist "$stage\vc_redist.x64.exe"
           # yt-dlp: offizieller Windows-Build, geprüft gegen SHA2-256SUMS
           $base = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
           Invoke-WebRequest "$base/yt-dlp.exe" -OutFile "$stage\yt-dlp.exe"
@@ -139,8 +175,8 @@ jobs:
           $ffSrc = Get-Item build\ffmpeg\ffmpeg-*-src.tar.gz
           $ffVer = @{}; Get-Content Tools\ffmpeg\VERSION | Where-Object { $_ -match '^([A-Z0-9_]+)=(.*)$' } | ForEach-Object { $ffVer[$Matches[1]] = $Matches[2] }
           # alle Lizenztexte (u. a. Barlow-/Nunito-Sans-OFL der eingebetteten Schriften). ffmpeg-NOTICE wird
-          # unten einzeln kopiert und ergänzt; demucs-LICENSE nur auf dem Mac (Windows hat keine Stem-Engine).
-          Copy-Item Tools\installer\licenses\* "$stage\licenses\" -Exclude ffmpeg-NOTICE.txt, demucs-LICENSE.txt
+          # unten einzeln kopiert und ergänzt.
+          Copy-Item Tools\installer\licenses\* "$stage\licenses\" -Exclude ffmpeg-NOTICE.txt
           Copy-Item Tools\installer\licenses\ffmpeg-NOTICE.txt "$stage\licenses\"
           Add-Content "$stage\licenses\ffmpeg-NOTICE.txt" @(
             "FFmpeg tag: $($ffVer.FFMPEG_TAG) (commit $($ffVer.FFMPEG_COMMIT))",
@@ -152,8 +188,8 @@ jobs:
           Copy-Item build\_deps\signalsmith_stretch-src\LICENSE.txt "$stage\licenses\signalsmith-stretch-LICENSE.txt"
           Copy-Item build\_deps\signalsmith_linear-src\LICENSE.txt "$stage\licenses\signalsmith-linear-LICENSE.txt"
           Copy-Item build\_deps\juce-src\modules\juce_audio_processors_headless\format_types\VST3_SDK\LICENSE.txt "$stage\licenses\vst3sdk-LICENSE.txt"
-          # jede Lizenzdatei aus Tools/installer/licenses (außer demucs) muss im Paket liegen
-          Get-ChildItem Tools\installer\licenses -File | Where-Object { $_.Name -ne 'demucs-LICENSE.txt' } | ForEach-Object {
+          # jede Lizenzdatei aus Tools/installer/licenses muss im Paket liegen
+          Get-ChildItem Tools\installer\licenses -File | ForEach-Object {
             if (-not (Test-Path "$stage\licenses\$($_.Name)")) { throw "license missing in installer: $($_.Name)" } }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }

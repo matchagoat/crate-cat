@@ -26,10 +26,19 @@ namespace dig::install
     inline constexpr const char* kYtDlpSumsUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
 
     inline constexpr const char* kOrtVersion = "1.32.0";
+   #if JUCE_WINDOWS
+    inline constexpr const char* kOrtUrl =
+        "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip";
+    inline constexpr const char* kOrtSha256 = "aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127";
+    inline constexpr const char* kOrtLibInArchive = "onnxruntime-win-x64-1.32.0/lib/onnxruntime.dll";
+    inline constexpr int kOrtMegabytes = 97;
+   #else
     inline constexpr const char* kOrtUrl =
         "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-arm64-1.32.0.tgz";
     inline constexpr const char* kOrtSha256 = "8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043";
     inline constexpr const char* kOrtLibInArchive = "onnxruntime-osx-arm64-1.32.0/lib/libonnxruntime.1.32.0.dylib";
+    inline constexpr int kOrtMegabytes = 39;
+   #endif
     inline constexpr const char* kOrtVersionMarker = "libonnxruntime.version";   // enthält kOrtLibInArchive (H5-4)
 
     inline constexpr const char* kModelUrl = "https://github.com/matchagoat/crate-cat/releases/download/stem-model-v1/htdemucs.onnx";
@@ -37,7 +46,7 @@ namespace dig::install
 
     // Ungefähre Größen für die Knöpfe („INSTALL · 38 MB“)
     inline constexpr int kYtDlpMegabytes = 38;
-    inline constexpr int kStemEngineMegabytes = 39 + 174;
+    inline constexpr int kStemEngineMegabytes = kOrtMegabytes + 174;
 
     // Tests: eigener Wurzelordner statt ~/Library/Application Support/Crate Cat, eigener „Download“ statt Netz
     inline juce::File testRoot;
@@ -56,11 +65,14 @@ namespace dig::install
     // Stem-Engine, die Crate Cat benutzt: eigener Ordner, wenn dort komplett, sonst der vom Installer
     juce::File activeStemsDirectory();
     bool isStemEngineComplete (const juce::File& dir);
-    bool supportsStemEngine();         // ONNX Runtime gibt es hier nur für Apple Silicon
+    bool supportsStemEngine();         // Apple Silicon oder Windows (64 Bit, x64)
 
     juce::String sha256Of (const juce::File& file);
     // Zeile „<hash>  <name>“ aus einer SHA2-256SUMS-Datei; leer = nicht drin
     juce::String checksumFromList (const juce::String& sums, const juce::String& fileName);
+
+    // Hinweis neben der Stem-Engine (Setup, Anzeige während der Trennung); leer = keiner
+    juce::String stemSpeedNote();
 
     // Holt url nach dest (überschreibt). progress 0…1 (−1 = Größe unbekannt). false + error bei Fehler/Abbruch.
     bool fetch (const juce::String& url, const juce::File& dest, const std::function<void (double)>& progress,

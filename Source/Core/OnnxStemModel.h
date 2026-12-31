@@ -6,14 +6,21 @@
 #include <memory>
 #include <string>
 
-// HTDemucs über ONNX Runtime. ONNX Runtime wird erst beim ersten Gebrauch per dlopen geladen –
+// HTDemucs über ONNX Runtime. ONNX Runtime wird erst beim ersten Gebrauch per dlopen (Windows: LoadLibrary) geladen –
 // das Plugin startet also auch ohne installierte Stem-Engine (dann gibt es eben keine Stems, mit Meldung).
 // Ablage: ~/Library/Application Support/Crate Cat/stems/{libonnxruntime.dylib, htdemucs.onnx}  (Tools/stem-deps.sh)
+//         Windows: %APPDATA%\\Crate Cat\\stems\\{onnxruntime.dll, htdemucs.onnx}
 namespace dig
 {
     class OnnxStemModel final : public StemModel
     {
     public:
+       #ifdef _WIN32
+        static constexpr const char* kRuntimeName = "onnxruntime.dll";
+       #else
+        static constexpr const char* kRuntimeName = "libonnxruntime.dylib";
+       #endif
+
         ~OnnxStemModel() override;
 
         // Ein Modell für alle CrateCat-Instanzen im Prozess (spart ~300 MB je weiterer Instanz). nullptr + error bei Problemen.
@@ -29,7 +36,7 @@ namespace dig
 
         // Core ML: Das Modell startet sofort auf der CPU (0,2 s); Core ML (Neural Engine/GPU, ~2× schneller, ~1/6 der
         // CPU-Last) wird im Hintergrund vorbereitet (einmalig ~40 s Übersetzen, danach ~7 s) und übernimmt, sobald es bereit ist.
-        // Umgebungsvariable DIG_STEMS_EP=CPU schaltet Core ML ab (Vergleiche/Tests).
+        // Umgebungsvariable DIG_STEMS_EP=CPU schaltet Core ML ab (Vergleiche/Tests). Windows rechnet vorerst nur auf der CPU.
         bool isAccelerated() const noexcept;
         bool waitForAcceleration (int timeoutMs) const;   // für Tests: true, sobald Core ML rechnet
         static std::string coreMlCacheDirectory();         // ~/Library/Caches/Crate Cat/CoreML (übersetztes Modell)
@@ -48,6 +55,7 @@ namespace dig
         int getWakeCount() const noexcept;
 
         static constexpr int kThreads = 4;   // DAW-freundlich (Probe: 8,8× Echtzeit statt 9,6× mit allen Kernen)
+        static int numThreads();             // Mac: kThreads, sonst nach Anzahl der Kerne
 
     private:
         OnnxStemModel() = default;

@@ -672,6 +672,105 @@ public:
 
 static StemTests stemTests;
 
+// Echte Stem-Engine ohne Referenzdaten (Windows-CI, Linux mit DIG_LINUX_ORT_DIR): laden, trennen, schlafen, aufwachen.
+// Ohne installierte Engine übersprungen; DIG_REQUIRE_STEMS=1 macht das Fehlen zum Fehler.
+class StemEngineTests final : public juce::UnitTest
+{
+public:
+    StemEngineTests() : juce::UnitTest ("Stem-Engine", "DIG") {}
+
+    void runTest() override
+    {
+        beginTest (u8 ("Echte Engine: Bass und Rauschen landen im richtigen Stem, Summe = Platte, Schlafen + Aufwachen"));
+        if (! dig::OnnxStemModel::isInstalled())
+        {
+            expect (juce::SystemStats::getEnvironmentVariable ("DIG_REQUIRE_STEMS", {}).isEmpty(), u8 ("Stem-Engine fehlt"));
+            logMessage (u8 ("    übersprungen: Stem-Engine nicht installiert"));
+            return;
+        }
+        std::string error;
+        auto model = dig::OnnxStemModel::shared (error);
+        expect (model != nullptr, error);
+        if (model == nullptr)
+            return;
+        expect (model->returnsMemory(), u8 ("eigener Speicher-Verwalter angemeldet"));
+
+        // Basslinie (55/73 Hz mit Obertönen) + kurze Rausch-Schläge auf jeden halben Schlag
+        dig::AudioData audio;
+        audio.sampleRate = 44100.0;
+        audio.numFrames = 44100 * 10;
+        juce::Random random (7);
+        double phase = 0.0;
+        for (int64_t i = 0; i < audio.numFrames; ++i)
+        {
+            const double t = (double) i / 44100.0;
+            phase += (std::fmod (t, 2.0) < 1.0 ? 55.0 : 73.4) / 44100.0;
+            double bass = 0.0;
+            for (int h = 1; h <= 4; ++h)
+                bass += std::sin (juce::MathConstants<double>::twoPi * phase * h) / (h * h);
+            const double hit = std::exp (-std::fmod (t, 0.25) * 60.0) * (random.nextDouble() * 2.0 - 1.0);
+            const auto v = (float) (0.3 * bass * std::exp (-std::fmod (t, 0.5) * 3.0) + 0.4 * hit);
+            audio.left.push_back (v);
+            audio.right.push_back (v);
+        }
+
+        const auto first = dig::separateStems (audio, *model, {}, error);
+        expect (first != nullptr, error);
+        if (first == nullptr)
+            return;
+        check (audio, *first);
+        logMessage (u8 ("    10 s getrennt in ") + juce::String (first->secondsTaken, 1) + " s, "
+                    + juce::String (dig::OnnxStemModel::numThreads()) + " Threads");
+
+        const int sleeps = model->getSleepCount(), wakes = model->getWakeCount();
+        dig::OnnxStemModel::sleepAfterSeconds = 0.5;
+        for (int i = 0; i < 200 && ! model->isAsleep(); ++i)
+            juce::Thread::sleep (50);
+        dig::OnnxStemModel::sleepAfterSeconds = 60.0;
+        expect (model->isAsleep() && model->getSleepCount() == sleeps + 1, u8 ("schläft nach der Pause"));
+        const auto woken = dig::separateStems (audio, *model, {}, error);
+        expect (woken != nullptr, error);
+        expectEquals (model->getWakeCount(), wakes + 1);
+        if (woken != nullptr)
+            check (audio, *woken);
+    }
+
+private:
+    void check (const dig::AudioData& audio, const dig::StemSet& set)
+    {
+        double energy[dig::kNumStems] {}, low[dig::kNumStems] {}, mix = 0.0, rest = 0.0;
+        std::vector<double> sum ((size_t) audio.numFrames);
+        for (int s = 0; s < dig::kNumStems; ++s)
+        {
+            const auto stem = set.stems[(size_t) s].toFloat();
+            double smooth = 0.0;
+            for (size_t i = 0; i < sum.size(); ++i)
+            {
+                const double v = stem.left[i];
+                sum[i] += v;
+                energy[s] += v * v;
+                smooth += 0.03 * (v - smooth);   // Tiefpass ~200 Hz
+                low[s] += smooth * smooth;
+            }
+        }
+        for (size_t i = 0; i < sum.size(); ++i)
+        {
+            mix += (double) audio.left[i] * audio.left[i];
+            rest += (sum[i] - audio.left[i]) * (sum[i] - audio.left[i]);
+        }
+        const double restDb = 10.0 * std::log10 (rest / mix + 1.0e-12);
+        juce::String line ("    Summe gegen Platte " + juce::String (restDb, 1) + " dB; Anteile");
+        for (int s = 0; s < dig::kNumStems; ++s)
+            line << " " << dig::stemName (s) << " " << juce::String (10.0 * std::log10 (energy[s] / mix + 1.0e-12), 1);
+        logMessage (line);
+        expect (std::isfinite (restDb) && restDb < -12.0, u8 ("Stems ergeben zusammen die Platte"));
+        expect (low[dig::kStemBass] > 4.0 * low[dig::kStemDrums] && low[dig::kStemBass] > 4.0 * low[dig::kStemVox], u8 ("Tiefes liegt im BASS"));
+        expect (energy[dig::kStemDrums] - low[dig::kStemDrums] > 4.0 * (energy[dig::kStemVox] - low[dig::kStemVox]), u8 ("Schläge liegen in DRUMS"));
+    }
+};
+
+static StemEngineTests stemEngineTests;
+
 // im Plugin: Trennung startet nach dem Laden im Hintergrund, Fortschritt, Abbruch, Anzeige
 class StemPluginTests final : public juce::UnitTest
 {

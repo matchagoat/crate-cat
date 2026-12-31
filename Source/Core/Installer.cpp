@@ -38,7 +38,7 @@ namespace dig::install
 
     bool isStemEngineComplete (const juce::File& dir)
     {
-        return dir.getChildFile ("htdemucs.onnx").existsAsFile() && dir.getChildFile ("libonnxruntime.dylib").existsAsFile();
+        return dir.getChildFile ("htdemucs.onnx").existsAsFile() && dir.getChildFile (dig::OnnxStemModel::kRuntimeName).existsAsFile();
     }
 
     juce::File activeStemsDirectory()
@@ -58,10 +58,19 @@ namespace dig::install
 
     bool supportsStemEngine()
     {
-       #if DIG_HAS_ONNX && (defined (__aarch64__) || defined (__arm64__))
+       #if DIG_HAS_ONNX && (defined (__aarch64__) || defined (__arm64__) || defined (_M_X64))
         return true;
        #else
         return false;
+       #endif
+    }
+
+    juce::String stemSpeedNote()
+    {
+       #if JUCE_WINDOWS
+        return juce::String::fromUTF8 ("Stem splitting isn't optimized for Windows yet and can take longer. A faster version will follow.");
+       #else
+        return {};
        #endif
     }
 
@@ -180,6 +189,30 @@ namespace dig::install
             return true;
         }
 
+        // Eine Datei aus dem ONNX-Runtime-Archiv nach destRoot (gleicher Unterpfad): Windows .zip, sonst .tgz
+        bool unpackOne (const juce::File& archive, const juce::String& entryName, const juce::File& destRoot)
+        {
+           #if JUCE_WINDOWS
+            juce::ZipFile zip (archive);
+            const int index = zip.getIndexOfFileName (entryName);
+            const auto* entry = zip.getEntry (index);
+            std::unique_ptr<juce::InputStream> in (entry != nullptr ? zip.createStreamForEntry (index) : nullptr);
+            const auto dest = destRoot.getChildFile (entryName);
+            if (in == nullptr || dest.create().failed())
+                return false;
+            juce::FileOutputStream out (dest);
+            if (! out.openedOk() || out.writeFromInputStream (*in, -1) != entry->uncompressedSize)
+                return false;
+            out.flush();
+            return out.getStatus().wasOk();
+           #else
+            juce::ChildProcess tar;
+            return tar.start (juce::StringArray { "/usr/bin/tar", "-xzf", archive.getFullPathName(), "-C",
+                                                  destRoot.getFullPathName(), entryName })
+                   && tar.waitForProcessToFinish (120000) && tar.getExitCode() == 0;
+           #endif
+        }
+
         bool verify (const juce::File& f, const juce::String& expected, const juce::String& what, juce::String& error)
         {
             if (expected.isEmpty() || sha256Of (f) != expected.toLowerCase())
@@ -225,7 +258,7 @@ namespace dig::install
     {
         if (! supportsStemEngine())
         {
-            error = juce::String::fromUTF8 ("The stem engine needs an Apple Silicon Mac for now");
+            error = juce::String::fromUTF8 ("The stem engine needs an Apple Silicon Mac or 64-bit Windows");
             return false;
         }
         const auto dir = stemsDirectory();
@@ -235,15 +268,15 @@ namespace dig::install
             return false;
         }
         Scratch scratch (dir);
-        constexpr double ortShare = 39.0 / 213.0;   // Anteil am Fortschrittsbalken nach Größe
+        constexpr double ortShare = (double) kOrtMegabytes / kStemEngineMegabytes;   // Anteil am Fortschrittsbalken nach Größe
 
         // 1. ONNX Runtime (nur die eine Bibliothek aus dem Archiv)
         // Versionsmarker neben der Bibliothek – passt er nicht (älteres Crate Cat, ORT-Update), neu laden
-        const auto lib = dir.getChildFile ("libonnxruntime.dylib");
+        const auto lib = dir.getChildFile (dig::OnnxStemModel::kRuntimeName);
         const auto libVersion = dir.getChildFile (kOrtVersionMarker);
         if (! lib.existsAsFile() || libVersion.loadFileAsString().trim() != juce::String (kOrtLibInArchive))
         {
-            const auto archive = scratch.dir.getChildFile ("onnxruntime.tgz");
+            const auto archive = scratch.dir.getChildFile ("onnxruntime.archive");
             if (! fetch (kOrtUrl, archive,
                          [&] (double f) { progress (f >= 0.0 ? ortShare * f : 0.1, juce::String::fromUTF8 ("Downloading ONNX Runtime")); },
                          shouldStop, error))
@@ -251,10 +284,7 @@ namespace dig::install
             if (! verify (archive, testOrtSha256.isNotEmpty() ? testOrtSha256 : juce::String (kOrtSha256), "ONNX Runtime", error))
                 return false;
             progress (ortShare, juce::String::fromUTF8 ("Unpacking …"));
-            juce::ChildProcess tar;
-            if (! tar.start (juce::StringArray { "/usr/bin/tar", "-xzf", archive.getFullPathName(), "-C",
-                                                 scratch.dir.getFullPathName(), kOrtLibInArchive })
-                || ! tar.waitForProcessToFinish (120000) || tar.getExitCode() != 0)
+            if (! unpackOne (archive, kOrtLibInArchive, scratch.dir))
             {
                 error = juce::String::fromUTF8 ("Couldn't unpack ONNX Runtime");
                 return false;

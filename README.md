@@ -43,7 +43,7 @@
 
 <img align="top" src="docs/images/tag-3.png" width="24" alt="3"> &nbsp;**Pads.** Your 7 samples. Click to play, press the dice for a new one, drag **WAV** or **MIDI** into your song.
 
-<img align="top" src="docs/images/tag-4.png" width="24" alt="4"> &nbsp;**Mixer.** Turn the singing, drums, bass or music of the record on and off (Mac only for now).
+<img align="top" src="docs/images/tag-4.png" width="24" alt="4"> &nbsp;**Mixer.** Turn the singing, drums, bass or music of the record on and off. On Windows, splitting a record is not optimized yet and can take longer. A faster version will follow.
 
 <img align="top" src="docs/images/tag-5.png" width="24" alt="5"> &nbsp;**Tone.** Make it higher or lower, darker or brighter. **TAPE** makes it sound like a record spun faster or slower.
 
@@ -56,7 +56,7 @@
   </tr>
   <tr>
     <td valign="top"><img src="docs/images/feature-time.gif" width="400" alt="A ticking metronome"><br><b>Stay in time</b><br>Loops match the tempo of your song, and the key if you want.</td>
-    <td valign="top"><img src="docs/images/feature-layers.gif" width="400" alt="A record coming apart into four coloured layers"><br><b>Take it apart</b><br>Only the drums? No singing? Split any record into four layers (Mac only for now).</td>
+    <td valign="top"><img src="docs/images/feature-layers.gif" width="400" alt="A record coming apart into four coloured layers"><br><b>Take it apart</b><br>Only the drums? No singing? Split any record into four layers.</td>
   </tr>
   <tr>
     <td valign="top"><img src="docs/images/feature-drag.gif" width="400" alt="The cat pushes a sample onto a track"><br><b>Drag and drop</b><br>Pull samples straight onto a track, as sound or as notes.</td>
@@ -165,7 +165,7 @@ Click the gear, then **Setup …** and press **INSTALL** or **UPDATE** next to y
 |---|---|---|---|
 | **yt-dlp** | included | included | downloads the audio of the chosen record |
 | **ffmpeg** | optional | included | converts downloads into a format Crate Cat can open |
-| **Stem engine** | included | not yet available | ONNX Runtime and the HTDemucs model |
+| **Stem engine** | included | included, not optimized yet | ONNX Runtime and the HTDemucs model |
 
 yt-dlp needs an update now and then. If downloads stop working, press **INSTALL** or **UPDATE** next to it in Setup.
 

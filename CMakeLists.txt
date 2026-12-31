@@ -107,7 +107,8 @@ if(APPLE)
 endif()
 
 # Stem-Trennung: ONNX Runtime 1.32 (MIT). Gebraucht werden zum Bauen nur die Header – die Bibliothek lädt
-# das Plugin zur Laufzeit selbst (dlopen), sie wird also nicht gelinkt. Tools/stem-deps.sh legt alles bereit.
+# das Plugin zur Laufzeit selbst (dlopen / LoadLibrary), sie wird also nicht gelinkt.
+# Mac: Tools/stem-deps.sh legt alles bereit. Windows: CMake holt das offizielle Archiv (die DLL darin kommt in den Installer).
 set(DIG_DEPS_DIR "$ENV{HOME}/Library/Developer/DIG-Deps" CACHE PATH "Abhängigkeiten außerhalb von iCloud")
 set(DIG_ORT_INCLUDE "${DIG_DEPS_DIR}/onnxruntime-osx-arm64-1.32.0/include")
 add_library(dig_onnx INTERFACE)
@@ -117,8 +118,20 @@ if(APPLE)
     endif()
     target_include_directories(dig_onnx SYSTEM INTERFACE "${DIG_ORT_INCLUDE}")
     target_compile_definitions(dig_onnx INTERFACE DIG_HAS_ONNX=1)
+elseif(WIN32)
+    FetchContent_Declare(onnxruntime
+        URL https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip
+        URL_HASH SHA256=aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127
+        SOURCE_SUBDIR dig-header-only)
+    FetchContent_MakeAvailable(onnxruntime)
+    target_include_directories(dig_onnx SYSTEM INTERFACE "${onnxruntime_SOURCE_DIR}/include")
+    target_compile_definitions(dig_onnx INTERFACE DIG_HAS_ONNX=1)
+elseif(DIG_LINUX_ORT_DIR)
+    # nur zum Testen: Ordner des entpackten onnxruntime-linux-x64-Archivs
+    target_include_directories(dig_onnx SYSTEM INTERFACE "${DIG_LINUX_ORT_DIR}/include")
+    target_compile_definitions(dig_onnx INTERFACE DIG_HAS_ONNX=1)
 else()
-    # Windows: Stem-Engine kommt später – bis dahin baut Crate Cat ohne (Mischpult bleibt aus, mit Hinweis)
+    # Linux (nur CI): ohne Stem-Engine, das Mischpult bleibt aus
     target_compile_definitions(dig_onnx INTERFACE DIG_HAS_ONNX=0)
 endif()
 

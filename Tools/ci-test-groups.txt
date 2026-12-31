@@ -1,5 +1,6 @@
 # Testgruppen für die CI (DigTests --only …), eine pro Zeile. Gelesen von .github/workflows/windows.yml und linux.yml.
-# Nicht dabei: Stems, Stems im Plugin (Stem-Engine/ONNX gibt es nur auf dem Mac).
+# Nicht dabei: Stems, Stems im Plugin (brauchen Referenzdaten aus dem Original-Demucs, nur auf dem Mac).
+# Stem-Engine: echte Trennung unter Windows; ohne installierte Engine (Linux) übersprungen.
 Discogs
 PadMap
 Chops
@@ -33,6 +34,7 @@ Transpose
 TempoSync
 KeyLock
 StemMix
+Stem-Engine
 Crate
 Crate im Plugin
 Settings

@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include "Core/Paths.h"
 #include "Core/Installer.h"
+#include "Core/OnnxStemModel.h"
 #include "Core/Setup.h"
 #include "TestHelpers.h"
 #include <atomic>
@@ -168,12 +169,23 @@ public:
                 const auto libInArchive = build.dir.getChildFile (di::kOrtLibInArchive);
                 libInArchive.getParentDirectory().createDirectory();
                 libInArchive.replaceWithText ("fake dylib");
-                build.dir.getChildFile ("onnxruntime-osx-arm64-1.32.0/README.md").replaceWithText ("readme");
-                const auto tgz = hooks.temp.file ("ort.tgz");
+                const auto topFolder = juce::String (di::kOrtLibInArchive).upToFirstOccurrenceOf ("/", false, false);
+                const auto readme = build.dir.getChildFile (topFolder + "/README.md");
+                readme.replaceWithText ("readme");
+                const auto tgz = hooks.temp.file ("ort.archive");
+               #if JUCE_WINDOWS
+                {
+                    juce::ZipFile::Builder zip;
+                    zip.addFile (readme, 9, topFolder + "/README.md");
+                    zip.addFile (libInArchive, 9, di::kOrtLibInArchive);
+                    juce::FileOutputStream out (tgz);
+                    expect (out.openedOk() && zip.writeToStream (out, nullptr));
+                }
+               #else
                 juce::ChildProcess tar;
-                expect (tar.start (juce::StringArray { "/usr/bin/tar", "-czf", tgz.getFullPathName(), "-C", build.dir.getFullPathName(),
-                                                       "onnxruntime-osx-arm64-1.32.0" })
+                expect (tar.start (juce::StringArray { "/usr/bin/tar", "-czf", tgz.getFullPathName(), "-C", build.dir.getFullPathName(), topFolder })
                         && tar.waitForProcessToFinish (20000) && tgz.existsAsFile());
+               #endif
                 hooks.put (di::kOrtUrl, tgz);
                 hooks.put (di::kModelUrl, juce::String ("fake model"));
                 di::testOrtSha256 = di::sha256Of (tgz);
@@ -184,7 +196,7 @@ public:
                 expect (di::installStemEngine ([&last] (double f, const juce::String&) { last = f; }, {}, error), error);
                 const auto dir = di::stemsDirectory();
                 expect (dir.isAChildOf (hooks.temp.dir));
-                expect (dir.getChildFile ("libonnxruntime.dylib").loadFileAsString() == "fake dylib");
+                expect (dir.getChildFile (dig::OnnxStemModel::kRuntimeName).loadFileAsString() == "fake dylib");
                 expect (dir.getChildFile ("htdemucs.onnx").loadFileAsString() == "fake model");
                 expect (! dir.getChildFile ("README.md").exists(), u8 ("nur die Bibliothek aus dem Archiv"));
                 expect (last > 0.9);
@@ -197,10 +209,10 @@ public:
                 // Laufzeit einer anderen Version (Marker passt nicht / fehlt) wird ersetzt
                 const auto marker = dir.getChildFile (di::kOrtVersionMarker);
                 expect (marker.loadFileAsString() == di::kOrtLibInArchive);
-                dir.getChildFile ("libonnxruntime.dylib").replaceWithText ("alte dylib");
+                dir.getChildFile (dig::OnnxStemModel::kRuntimeName).replaceWithText ("alte dylib");
                 marker.deleteFile();
                 expect (di::installStemEngine ([] (double, const juce::String&) {}, {}, error), error);
-                expect (dir.getChildFile ("libonnxruntime.dylib").loadFileAsString() == "fake dylib", u8 ("alte Laufzeit ersetzt"));
+                expect (dir.getChildFile (dig::OnnxStemModel::kRuntimeName).loadFileAsString() == "fake dylib", u8 ("alte Laufzeit ersetzt"));
                 expect (marker.loadFileAsString() == di::kOrtLibInArchive);
                 expect (hooks.noLeftovers());
 
@@ -211,7 +223,7 @@ public:
                 dir.deleteRecursively();
                 di::testOrtSha256 = shaOfText ("anders");
                 expect (! di::installStemEngine ([] (double, const juce::String&) {}, {}, error) && error.contains ("checksum"), error);
-                expect (! dir.getChildFile ("libonnxruntime.dylib").exists() && ! dir.getChildFile ("htdemucs.onnx").exists());
+                expect (! dir.getChildFile (dig::OnnxStemModel::kRuntimeName).exists() && ! dir.getChildFile ("htdemucs.onnx").exists());
                 expect (hooks.noLeftovers());
             }
         }
@@ -281,7 +293,7 @@ public:
             expect (sharedYt.create().wasOk() && sharedYt.replaceWithText ("x"));
             const auto sharedStems = di::sharedDirectory().getChildFile ("stems");
             expect (sharedStems.getChildFile ("htdemucs.onnx").create().wasOk());
-            expect (sharedStems.getChildFile ("libonnxruntime.dylib").create().wasOk());
+            expect (sharedStems.getChildFile (dig::OnnxStemModel::kRuntimeName).create().wasOk());
             expect (ds::findYtDlp().path == sharedYt, ds::findYtDlp().path.getFullPathName());
             expect (di::isOwnYtDlp (sharedYt), u8 ("UPDATE möglich (legt die neue Version in den eigenen Ordner)"));
             expect (ds::isStemEngineInstalled());
@@ -293,7 +305,7 @@ public:
             expect (ds::findYtDlp().path == ownYt);
             expect (di::stemsDirectory().getChildFile ("htdemucs.onnx").create().wasOk());
             expectEquals (ds::stemEngineDirectory(), sharedStems.getFullPathName(), u8 ("halb installiert zählt nicht"));
-            expect (di::stemsDirectory().getChildFile ("libonnxruntime.dylib").create().wasOk());
+            expect (di::stemsDirectory().getChildFile (dig::OnnxStemModel::kRuntimeName).create().wasOk());
             expectEquals (ds::stemEngineDirectory(), di::stemsDirectory().getFullPathName());
         }
     }

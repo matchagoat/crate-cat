@@ -261,7 +261,7 @@ juce::String SetupSheet::getToolLine (int tool) const
             return (tool == 0 && tools[0].found ? text ("Update failed · ") : text ("Error · ")) + inst.error;
     }
     if (tool == 2 && ! stemsInstalled && ! di::supportsStemEngine())
-        return text ("Missing · needs an Apple Silicon Mac for now");
+        return text ("Missing · needs an Apple Silicon Mac or 64-bit Windows");
     const bool found = tool < 2 ? tools[(size_t) tool].found : stemsInstalled;
     if (found)
     {
@@ -365,6 +365,9 @@ void SetupSheet::paint (juce::Graphics& g)
         const bool error = line.startsWith ("Error") || line.startsWith ("Update failed");
         drawPixelText (g, line, in, 1, running ? amber : (error ? pixError : (found ? ledGreen : (isRequired (i) ? pixError : amber))));
     }
+    // unter der letzten Zeile (Stem-Engine): Hinweis zum Tempo (nur Windows)
+    if (const auto note = di::stemSpeedNote(); note.isNotEmpty())
+        printBody (g, note, a.tools[2].withY (a.tools[2].getBottom() - 6).withHeight (18));
 
     g.setColour (print2);
     g.setFont (font (11.5f));
