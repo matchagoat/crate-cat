@@ -73,8 +73,7 @@ That's all. Don't like the record? Press the button again.
 
 ## Get it
 
-> **The first release is on its way.** The installers will show up on the [releases page](../../releases).
-> Until then you can [build Crate Cat yourself](#for-developers).
+**[Open the download page](../../releases/latest)** and take the file for your computer. You find the files at the bottom, under *Assets*.
 
 | Your computer | File to download |
 |---|---|
