@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/title.gif" width="960" alt="Pixel art of a record shop at night: a neon Crate Cat sign, a record rising out of a crate, a spinning turntable and a black cat">
+  <img src="docs/images/title.gif" width="960" alt="Pixel art of a record shop on a rainy night: a neon Crate Cat sign, a record rising out of a crate, a spinning turntable and a black cat with green eyes">
 </p>
 
 <h1 align="center">Crate Cat</h1>
@@ -10,70 +10,77 @@
 </p>
 
 <p align="center">
-  <a href="#get-it"><img src="docs/images/button-download.png" height="42" alt="Download"></a>
-  &nbsp;
-  <a href="#how-it-works"><img src="docs/images/button-how.png" height="42" alt="How it works"></a>
-  &nbsp;
-  <a href="#questions"><img src="docs/images/button-faq.png" height="42" alt="Questions?"></a>
+  <a href="#get-it"><img src="docs/images/sign-download.png" width="352" alt="Download"></a>
 </p>
-
-<p align="center"><img src="docs/images/divider.png" width="960" alt=""></p>
+<p align="center">
+  <a href="#how-it-works"><img src="docs/images/sign-how.png" width="165" alt="How it works"></a>
+  <a href="#questions"><img src="docs/images/sign-questions.png" width="165" alt="Questions?"></a>
+</p>
 
 ## How it works
 
-<table>
-  <tr>
-    <td width="33%"><img src="docs/images/step-dig.gif" alt="Animation: the cat watches records come out of a crate"></td>
-    <td width="33%"><img src="docs/images/step-chop.gif" alt="Animation: a waveform is cut into seven coloured pads"></td>
-    <td width="33%"><img src="docs/images/step-drop.gif" alt="Animation: samples are dragged onto a track in a song"></td>
-  </tr>
-  <tr>
-    <td valign="top">Press <b>NEXT RECORD</b>. The cat digs up a random record. You can tell it what you like, for example <i>soul from the 60s</i>.</td>
-    <td valign="top">Crate Cat listens to the record and cuts out <b>7 good parts</b>: loops, a drum break and a surprise.</td>
-    <td valign="top">Play the parts with your keyboard, or <b>drag them into your song</b>. They follow its tempo.</td>
-  </tr>
-</table>
+<img src="docs/images/step-dig.gif" width="960" alt="Step 1, dig: the cat presses an orange button marked Next Record and a record jumps out of the crate">
 
-That's all. Don't like the record? Press the button again.
+**Press NEXT RECORD.** The cat digs up a random record. You can tell it what you like, for example *soul from the 60s*.
+
+<img src="docs/images/step-chop.gif" width="960" alt="Step 2, chop: the cat cuts the sound of the record into seven pieces, and each piece falls onto its own coloured pad">
+
+**Get 7 good parts.** Crate Cat listens to the record and cuts out loops, a drum break and a surprise.
+
+<img src="docs/images/step-drop.gif" width="960" alt="Step 3, drop: the cat bats three samples into a song on a screen, then the song plays">
+
+**Play them, or drag them into your song.** They follow its tempo. Don't like the record? Press the button again.
 
 ## What you see
 
 <p align="center">
-  <img src="docs/images/main.png" width="880" alt="The Crate Cat window with five numbered areas: display, tempo, pads, mixer and tone">
+  <img src="docs/images/window-main.png" width="960" alt="The Crate Cat window on a monitor in the shop. Orange tags mark five areas: 1 display, 2 tempo, 3 pads, 4 mixer, 5 tone">
 </p>
 
-| No. | Area | What it is for |
-|:-:|---|---|
-| **01** | **Display** | The record that is playing. The small flags show where each pad starts. Drag them to pick another spot. |
-| **02** | **Tempo** | **SYNC** on: the record follows your song. **SYNC** off: it plays at its own speed. |
-| **03** | **Pads** | Your 7 samples. Click to play, press the dice for a new one, drag **WAV** or **MIDI** into your song. |
-| **04** | **Mixer** | Turn the singing, drums, bass or music of the record on and off (Mac only for now). |
-| **05** | **Tone** | Make it higher or lower, darker or brighter. **TAPE** makes it sound like a record spun faster or slower. |
+<img align="top" src="docs/images/tag-1.png" width="24" alt="1"> &nbsp;**Display.** The record that is playing. The small flags show where each pad starts. Drag them to pick another spot.
+
+<img align="top" src="docs/images/tag-2.png" width="24" alt="2"> &nbsp;**Tempo.** **SYNC** on: the record follows your song. **SYNC** off: it plays at its own speed.
+
+<img align="top" src="docs/images/tag-3.png" width="24" alt="3"> &nbsp;**Pads.** Your 7 samples. Click to play, press the dice for a new one, drag **WAV** or **MIDI** into your song.
+
+<img align="top" src="docs/images/tag-4.png" width="24" alt="4"> &nbsp;**Mixer.** Turn the singing, drums, bass or music of the record on and off (Mac only for now).
+
+<img align="top" src="docs/images/tag-5.png" width="24" alt="5"> &nbsp;**Tone.** Make it higher or lower, darker or brighter. **TAPE** makes it sound like a record spun faster or slower.
 
 ## What it can do
 
 <table>
   <tr>
-    <td width="33%" align="center" valign="top"><img src="docs/images/icon-filter.png" width="72" alt=""><br><b>Find your sound</b><br>Choose country, years, style and how well known a record is. Or leave it all to luck.</td>
-    <td width="33%" align="center" valign="top"><img src="docs/images/icon-dice.png" width="72" alt=""><br><b>Roll again</b><br>Every pad has a dice. One click and it holds another part of the record.</td>
-    <td width="33%" align="center" valign="top"><img src="docs/images/icon-sync.png" width="72" alt=""><br><b>Stay in time</b><br>Loops match the tempo of your song, and the key if you want.</td>
+    <td width="50%" valign="top"><img src="docs/images/feature-find.gif" width="400" alt="A turning globe between records"><br><b>Find your sound</b><br>Choose country, years, style and how well known a record is. Or leave it all to luck.</td>
+    <td width="50%" valign="top"><img src="docs/images/feature-roll.gif" width="400" alt="Two dice, one of them rolling"><br><b>Roll again</b><br>Every pad has a dice. One click and it holds another part of the record.</td>
   </tr>
   <tr>
-    <td align="center" valign="top"><img src="docs/images/icon-stems.png" width="72" alt=""><br><b>Take it apart</b><br>Only the drums? No singing? Split any record into four layers (Mac only for now).</td>
-    <td align="center" valign="top"><img src="docs/images/icon-drag.png" width="72" alt=""><br><b>Drag and drop</b><br>Pull samples straight onto a track, as sound or as notes.</td>
-    <td align="center" valign="top"><img src="docs/images/icon-file.png" width="72" alt=""><br><b>Use your own music</b><br>Drop any audio file on the window. It gets chopped the same way.</td>
+    <td valign="top"><img src="docs/images/feature-time.gif" width="400" alt="A ticking metronome"><br><b>Stay in time</b><br>Loops match the tempo of your song, and the key if you want.</td>
+    <td valign="top"><img src="docs/images/feature-layers.gif" width="400" alt="A record coming apart into four coloured layers"><br><b>Take it apart</b><br>Only the drums? No singing? Split any record into four layers (Mac only for now).</td>
+  </tr>
+  <tr>
+    <td valign="top"><img src="docs/images/feature-drag.gif" width="400" alt="The cat pushes a sample onto a track"><br><b>Drag and drop</b><br>Pull samples straight onto a track, as sound or as notes.</td>
+    <td valign="top"><img src="docs/images/feature-own.gif" width="400" alt="A cassette labelled My Mix, playing"><br><b>Use your own music</b><br>Drop any audio file on the window. It gets chopped the same way.</td>
   </tr>
 </table>
 
-| Tell the cat what to dig for | Record a beat in the sequencer |
-|---|---|
-| ![Filter page with country, years, popularity and style](docs/images/filters.png) | ![Sequencer with a two-bar take on seven tracks](docs/images/sequencer.png) |
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/images/window-filters.png" width="480" alt="The filter page on a monitor: country, years, popularity and style"><br><b>Tell the cat what to dig for</b></td>
+    <td width="50%" valign="top"><img src="docs/images/window-sequencer.png" width="480" alt="The sequencer on a monitor: a two-bar take on seven tracks"><br><b>Record a beat in the sequencer</b></td>
+  </tr>
+</table>
 
-<p align="center"><img src="docs/images/divider.png" width="960" alt=""></p>
+<p align="center"><img src="docs/images/shelf-divider.gif" width="960" alt=""></p>
 
 ## Get it
 
-**[Open the download page](../../releases/latest)** and take the file for your computer. You find the files at the bottom, under *Assets*.
+<p align="center">
+  <a href="../../releases/latest"><img src="docs/images/get-mac.gif" width="49%" alt="Download for Mac"></a>
+  <a href="../../releases/latest"><img src="docs/images/get-windows.gif" width="49%" alt="Download for Windows"></a>
+</p>
+
+Both buttons open the **[download page](../../releases/latest)**. Take the file for your computer. You find the files at the bottom, under *Assets*.
 
 | Your computer | File to download |
 |---|---|
@@ -166,8 +173,6 @@ yt-dlp needs an update now and then. If downloads stop working, press **INSTALL*
 
 Something else? [Open an issue](../../issues/new/choose) and tell us your system and your music software.
 
-<p align="center"><img src="docs/images/divider.png" width="960" alt=""></p>
-
 ## For developers
 
 <details>
@@ -214,3 +219,7 @@ The license texts are installed with Crate Cat, in its `licenses` folder.
 
 Record data is provided by [Discogs](https://www.discogs.com). *This application uses Discogs’ API but is not affiliated with, sponsored
 or endorsed by Discogs. ‘Discogs’ is a trademark of Zink Media, LLC.*
+
+<p align="center">
+  <img src="docs/images/good-night.gif" width="960" alt="The shop at night, closed: the black cat sleeps on the turntable, next to a neon sign that says Good Night">
+</p>
